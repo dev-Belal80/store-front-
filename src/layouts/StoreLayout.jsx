@@ -27,6 +27,7 @@ const pageTitles = {
   '/store/purchase-invoices': 'فواتير الشراء',
   '/store/payments': 'المدفوعات',
   '/store/cash': 'الخزنة',
+  '/store/cash/transactions': 'حركات الخزنة',
   '/store/inventory': 'المخزن',
   '/store/manufacturing': 'التصنيع',
   '/store/settings': 'إعدادات المتجر',
@@ -83,6 +84,7 @@ export default function StoreLayout() {
       { label: 'فواتير الشراء', icon: ShoppingCart, path: '/store/purchase-invoices' },
       { label: 'التصنيع', icon: FlaskConical, path: '/store/manufacturing' },
       { label: 'الخزنة', icon: Banknote, path: '/store/cash' },
+      { label: 'حركات الخزنة', icon: HandCoins, path: '/store/cash/transactions' },
       { label: 'المخزن', icon: Warehouse, path: '/store/inventory' },
     ],
     []

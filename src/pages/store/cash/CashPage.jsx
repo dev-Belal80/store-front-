@@ -13,6 +13,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { Link } from 'react-router-dom';
 import { deleteCashTransaction, getCashBalance, getCashDailyReport, setOpeningBalance } from '../../../api/cash';
 import DataTable from '../../../components/shared/DataTable';
 import LoadingSpinner from '../../../components/shared/LoadingSpinner';
@@ -110,6 +111,7 @@ export default function CashPage() {
       setOpeningAmount('');
       queryClient.invalidateQueries({ queryKey: ['cash-balance'] });
       queryClient.invalidateQueries({ queryKey: ['cash-daily-report'] });
+      queryClient.invalidateQueries({ queryKey: ['cash-transactions'] });
     },
     onError: (error) => {
       const message =
@@ -138,6 +140,7 @@ export default function CashPage() {
       toast.success('تم حذف الحركة النقدية بنجاح');
       queryClient.invalidateQueries({ queryKey: ['cash-balance'] });
       queryClient.invalidateQueries({ queryKey: ['cash-daily-report'] });
+      queryClient.invalidateQueries({ queryKey: ['cash-transactions'] });
     },
     onError: (error) => {
       const message =
@@ -302,6 +305,12 @@ export default function CashPage() {
         subtitle="متابعة حركة النقدية اليومية والمصروفات الإدارية والنثرية"
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Link to="/store/cash/transactions">
+              <Button type="button" variant="outline">
+                سجل المصروفات والإيداعات
+              </Button>
+            </Link>
+
             <Button
               type="button"
               onClick={() => handleOpenModal('out')}
@@ -427,6 +436,7 @@ export default function CashPage() {
         onSuccess={() => {
           queryClient.invalidateQueries({ queryKey: ['cash-balance'] });
           queryClient.invalidateQueries({ queryKey: ['cash-daily-report'] });
+          queryClient.invalidateQueries({ queryKey: ['cash-transactions'] });
         }}
       />
     </div>

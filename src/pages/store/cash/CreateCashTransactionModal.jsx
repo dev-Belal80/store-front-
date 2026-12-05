@@ -1,27 +1,52 @@
 import { useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { AlertCircle, ArrowDownLeft, ArrowUpRight, DollarSign, Tag, X } from 'lucide-react';
+import { AlertCircle, ArrowDownLeft, ArrowUpRight, Plus, Tag, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { createCashTransaction } from '../../../api/cash';
 import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
 import { formatCurrency } from '../../../utils/formatters';
 
-const EXPENSE_QUICK_TAGS = [
+const DEFAULT_EXPENSE_TAGS = [
   'مصروفات بوفية وضيافة',
   'إيجار المحل / المقر',
   'فاتورة كهرباء ومياه',
   'نثريات وصيانة',
-  'أجور وسلفيات مواطنين',
+  'أجور وسلفيات موظفين',
   'مصاريف شحن ونقل',
 ];
 
-const DEPOSIT_QUICK_TAGS = [
+const DEFAULT_DEPOSIT_TAGS = [
   'إيداع سيولة من المالك',
   'توريد نقدية إضافية',
   'استرداد سلفة مؤقتة',
   'إيرادات متفرقة',
 ];
+
+const TAGS_STORAGE_KEYS = {
+  out: 'cash_expense_quick_tags',
+  in: 'cash_deposit_quick_tags',
+};
+
+const loadStoredTags = (type) => {
+  const defaults = type === 'out' ? DEFAULT_EXPENSE_TAGS : DEFAULT_DEPOSIT_TAGS;
+  try {
+    const raw = localStorage.getItem(TAGS_STORAGE_KEYS[type]);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : defaults;
+  } catch {
+    return defaults;
+  }
+};
+
+const saveStoredTags = (type, tags) => {
+  try {
+    localStorage.setItem(TAGS_STORAGE_KEYS[type], JSON.stringify(tags));
+  } catch {
+    // Ignore storage quota errors
+  }
+};
 
 export default function CreateCashTransactionModal({
   isOpen,
@@ -36,12 +61,20 @@ export default function CreateCashTransactionModal({
   const [transactionDate, setTransactionDate] = useState(() => {
     return new Date().toISOString().split('T')[0];
   });
+  const [tagsByType, setTagsByType] = useState(() => ({
+    out: loadStoredTags('out'),
+    in: loadStoredTags('in'),
+  }));
+  const [newTagText, setNewTagText] = useState('');
+  const [isManagingTags, setIsManagingTags] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setType(defaultType);
       setAmount('');
       setDescription('');
+      setNewTagText('');
+      setIsManagingTags(false);
       setTransactionDate(new Date().toISOString().split('T')[0]);
     }
   }, [isOpen, defaultType]);
@@ -68,7 +101,31 @@ export default function CreateCashTransactionModal({
 
   const numAmount = Number(amount) || 0;
   const isWithdrawalExceeding = type === 'out' && numAmount > currentBalance;
-  const quickTags = type === 'out' ? EXPENSE_QUICK_TAGS : DEPOSIT_QUICK_TAGS;
+  const quickTags = tagsByType[type] || [];
+
+  const handleAddTag = () => {
+    const trimmed = newTagText.trim();
+    if (!trimmed) return;
+
+    if (quickTags.includes(trimmed)) {
+      setDescription(trimmed);
+      setNewTagText('');
+      return;
+    }
+
+    const updated = [...quickTags, trimmed];
+    setTagsByType((prev) => ({ ...prev, [type]: updated }));
+    saveStoredTags(type, updated);
+    setDescription(trimmed);
+    setNewTagText('');
+    toast.success('تمت إضافة السبب إلى القائمة');
+  };
+
+  const handleRemoveTag = (tagToRemove) => {
+    const updated = quickTags.filter((tag) => tag !== tagToRemove);
+    setTagsByType((prev) => ({ ...prev, [type]: updated }));
+    saveStoredTags(type, updated);
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -218,24 +275,90 @@ export default function CreateCashTransactionModal({
               required
             />
 
-            {/* Quick Suggestions Chips */}
-            <div className="pt-1">
-              <div className="mb-1.5 flex items-center gap-1 text-[11px] text-slate-400 font-medium">
-                <Tag size={12} />
-                <span>اختصارات سريعة للبيان:</span>
+            {/* Quick Suggestions Chips (User-Controlled) */}
+            <div className="pt-1 space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1 text-[11px] text-slate-500 font-medium">
+                  <Tag size={12} />
+                  <span>أسباب سريعة محفوظة (تختار منها أو تديرها):</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsManagingTags((prev) => !prev)}
+                  className="text-[11px] font-semibold text-blue-600 hover:text-blue-700"
+                >
+                  {isManagingTags ? 'إنهاء التعديل' : 'إدارة القائمة'}
+                </button>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {quickTags.map((tag) => (
-                  <button
-                    key={tag}
+
+              {isManagingTags && (
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    type="text"
+                    placeholder="أضف سببًا جديدًا للقائمة..."
+                    value={newTagText}
+                    onChange={(e) => setNewTagText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddTag();
+                      }
+                    }}
+                    className="h-8 text-xs"
+                  />
+                  <Button
                     type="button"
-                    onClick={() => setDescription(tag)}
-                    className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-200 transition-colors"
+                    variant="outline"
+                    onClick={handleAddTag}
+                    className="h-8 px-2.5 text-xs shrink-0 flex items-center gap-1"
                   >
-                    {tag}
-                  </button>
-                ))}
-              </div>
+                    <Plus size={13} />
+                    <span>إضافة</span>
+                  </Button>
+                </div>
+              )}
+
+              {quickTags.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {quickTags.map((tag) => {
+                    const isSelected = description.trim() === tag;
+                    return (
+                      <div
+                        key={tag}
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs transition-colors ${
+                          isSelected
+                            ? 'bg-slate-800 text-white'
+                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setDescription(tag)}
+                          className="text-right"
+                        >
+                          {tag}
+                        </button>
+                        {isManagingTags && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveTag(tag)}
+                            className={`rounded-full p-0.5 transition-colors ${
+                              isSelected ? 'hover:bg-slate-700 text-slate-200' : 'hover:bg-red-100 text-slate-400 hover:text-red-600'
+                            }`}
+                            title="حذف من القائمة"
+                          >
+                            <X size={11} />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-400">
+                  لا توجد أسباب محفوظة. اضغط "إدارة القائمة" لإضافة أسباب متكررة أو اكتب البيان مباشرة.
+                </p>
+              )}
             </div>
           </div>
 

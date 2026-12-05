@@ -21,6 +21,7 @@ import EditPurchaseInvoicePage from './pages/store/purchase-invoices/EditPurchas
 import PurchaseInvoiceDetailsPage from './pages/store/purchase-invoices/PurchaseInvoiceDetailsPage';
 import PaymentsPage from './pages/store/payments/PaymentsPage';
 import CashPage from './pages/store/cash/CashPage';
+import CashTransactionsPage from './pages/store/cash/CashTransactionsPage';
 import InventoryPage from './pages/store/inventory/InventoryPage';
 import StoreDashboardPage from './pages/store/dashboard/StoreDashboardPage';
 import StoreSettings from './pages/store/settings/StoreSettings';
@@ -65,6 +66,7 @@ export default function App() {
               <Route path="purchase-invoices/:id/edit" element={<EditPurchaseInvoicePage />} />
               <Route path="payments" element={<PaymentsPage />} />
               <Route path="cash" element={<CashPage />} />
+              <Route path="cash/transactions" element={<CashTransactionsPage />} />
               <Route path="inventory" element={<InventoryPage />} />
               <Route path="settings" element={<StoreSettings />} />
               <Route path="manufacturing" element={<ManufacturingPage />} />
