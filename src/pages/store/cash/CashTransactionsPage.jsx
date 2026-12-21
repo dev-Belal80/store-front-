@@ -27,6 +27,7 @@ import StatsCard from '../../../components/shared/StatsCard';
 import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
 import { formatCurrency, formatDate } from '../../../utils/formatters';
+import { getReferenceTypeLabel } from '../../../utils/referenceTypeLabels';
 import CreateCashTransactionModal from './CreateCashTransactionModal';
 
 const toNumber = (value, fallback = 0) => {
@@ -216,11 +217,7 @@ export default function CashTransactionsPage() {
           <span className="font-medium text-slate-800">{value || '—'}</span>
           {row?.reference_type && (
             <span className="mr-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
-              {row.reference_type === 'manual_expense'
-                ? 'مصروف نقدي'
-                : row.reference_type === 'manual_deposit'
-                ? 'إيداع نقدي'
-                : row.reference_type}
+              {getReferenceTypeLabel(row.reference_type, { context: 'cash' })}
             </span>
           )}
         </div>

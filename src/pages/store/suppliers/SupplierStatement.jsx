@@ -15,18 +15,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '../../../components/ui/input';
 import { formatCurrency, formatDate, getBalanceColor } from '../../../utils/formatters';
 import { normalizePaginatedResponse } from '../../../utils/pagination';
+import { getReferenceTypeLabel } from '../../../utils/referenceTypeLabels';
 
-const getTypeLabel = (referenceType) => {
-  const type = String(referenceType || '').toLowerCase();
-  if (type.includes('purchase') && type.includes('invoice')) return 'فاتورة شراء';
-  if (type.includes('invoice')) return 'فاتورة';
-  if (type.includes('payment') || type.includes('receipt') || type.includes('supplier_payment')) return 'سداد';
-  if (type.includes('credit') && type.includes('note')) return 'إشعار دائن';
-  if (type.includes('debit') && type.includes('note')) return 'إشعار مدين';
-  if (type.includes('journal')) return 'قيد يومية';
-  if (type.includes('opening') || type.includes('initial')) return 'رصيد افتتاحي';
-  return referenceType || '—';
-};
+const getTypeLabel = (referenceType) => getReferenceTypeLabel(referenceType, { context: 'supplier' });
 
 const formatNumber = (num) => {
   if (!num || num === 0) return '';
@@ -120,6 +111,7 @@ export default function SupplierStatement() {
 
   const isPurchaseInvoiceType = (type) => {
     const lower = String(type || '').toLowerCase();
+    if (lower.includes('payment') || lower.includes('return') || lower.includes('cancel')) return false;
     return (lower.includes('purchase') && lower.includes('invoice')) || lower.includes('purchase_invoice') || lower.includes('purchaseinvoice');
   };
 

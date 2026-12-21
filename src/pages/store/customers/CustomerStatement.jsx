@@ -1,6 +1,6 @@
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
-import { ArrowRight, CalendarDays, Eye, Printer, Edit, XCircle, Trash2 } from 'lucide-react';
+import { ArrowRight, CalendarDays, Eye, Printer, Edit, XCircle, Trash2, Search, RotateCcw } from 'lucide-react';
 import { useLocation, useNavigate, useParams, Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { getStatement as getCustomerStatement } from '../../../api/customers';
@@ -16,18 +16,9 @@ import { Input } from '../../../components/ui/input';
 import { useAuthStore } from '../../../store/authStore';
 import { formatCurrency, formatDate, getBalanceColor } from '../../../utils/formatters';
 import { normalizePaginatedResponse } from '../../../utils/pagination';
+import { getReferenceTypeLabel, isSalesReturnType } from '../../../utils/referenceTypeLabels';
 
-const getTypeLabel = (referenceType) => {
-  const type = String(referenceType || '').toLowerCase();
-  if (type.includes('sales') && type.includes('invoice')) return 'فاتورة بيع';
-  if (type.includes('invoice')) return 'فاتورة';
-  if (type.includes('payment') || type.includes('receipt') || type.includes('customer_payment')) return 'سداد';
-  if (type.includes('credit') && type.includes('note')) return 'إشعار دائن';
-  if (type.includes('debit') && type.includes('note')) return 'إشعار مدين';
-  if (type.includes('journal')) return 'قيد يومية';
-  if (type.includes('opening') || type.includes('initial')) return 'رصيد افتتاحي';
-  return referenceType || '—';
-};
+const getTypeLabel = (referenceType) => getReferenceTypeLabel(referenceType, { context: 'customer' });
 
 const formatNumber = (num) => {
   if (!num || num === 0) return '';
@@ -39,20 +30,9 @@ const toNumber = (value, fallback = 0) => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 
-const formatDateInput = (date) => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
-
-const getDefaultDateRange = () => {
-  const today = new Date();
-  const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
-  return {
-    from: formatDateInput(firstDay),
-    to: formatDateInput(today),
-  };
+const EMPTY_DATE_RANGE = {
+  from: '',
+  to: '',
 };
 
 const normalizeStatementResponse = (response) => {
@@ -107,10 +87,11 @@ export default function CustomerStatement() {
   const location = useLocation();
   const store = useAuthStore((state) => state.store);
 
-  const defaultRange = useMemo(() => getDefaultDateRange(), []);
-  const [inputFrom, setInputFrom] = useState(defaultRange.from);
-  const [inputTo, setInputTo] = useState(defaultRange.to);
-  const [range, setRange] = useState(defaultRange);
+  const [inputFrom, setInputFrom] = useState(EMPTY_DATE_RANGE.from);
+  const [inputTo, setInputTo] = useState(EMPTY_DATE_RANGE.to);
+  const [range, setRange] = useState(EMPTY_DATE_RANGE);
+  const [typeFilter, setTypeFilter] = useState('all'); // 'all' | 'sales_invoice' | 'payment' | 'other'
+  const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(25);
   const [selectedInvoice, setSelectedInvoice] = useState(null);
@@ -119,25 +100,51 @@ export default function CustomerStatement() {
   const [cancelReason, setCancelReason] = useState('');
   const [cancelReasonError, setCancelReasonError] = useState('');
   const [invoiceDateMap, setInvoiceDateMap] = useState({});
+  const tableTopRef = useRef(null);
+
+  const handlePageChange = (nextPage) => {
+    setPage(nextPage);
+    tableTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const isSalesInvoiceType = (type) => {
     const lower = String(type || '').toLowerCase();
+    if (lower.includes('payment') || lower.includes('return') || lower.includes('cancel')) return false;
     return (lower.includes('sales') && lower.includes('invoice')) || lower.includes('sales_invoice') || lower.includes('salesinvoice');
   };
 
 
 
   const statementQuery = useQuery({
-    queryKey: ['customers-statement', id, range.from, range.to, page, perPage],
-    queryFn: async () =>
-      normalizeStatementResponse(
-        await getCustomerStatement(id, {
-          from: range.from,
-          to: range.to,
-          page,
-          per_page: perPage,
-        })
-      ),
+    queryKey: ['customers-statement', id, range.from, range.to],
+    queryFn: async () => {
+      const baseParams = { per_page: 200 };
+      if (range.from) baseParams.from = range.from;
+      if (range.to) baseParams.to = range.to;
+
+      const firstPage = normalizeStatementResponse(
+        await getCustomerStatement(id, { ...baseParams, page: 1 })
+      );
+
+      const lastPage = firstPage.pagination?.lastPage || 1;
+      if (lastPage <= 1) return firstPage;
+
+      const restPages = await Promise.all(
+        Array.from({ length: lastPage - 1 }, (_, i) =>
+          getCustomerStatement(id, { ...baseParams, page: i + 2 }).then(normalizeStatementResponse)
+        )
+      );
+
+      const allRows = [
+        ...firstPage.rows,
+        ...restPages.flatMap((res) => res.rows || []),
+      ];
+
+      return {
+        ...firstPage,
+        rows: allRows,
+      };
+    },
     keepPreviousData: true,
   });
 
@@ -257,9 +264,48 @@ export default function CustomerStatement() {
     });
   }, [statementQuery.data?.rows]);
 
+  const filteredRows = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
+
+    return statementRows.filter((row) => {
+      if (typeFilter !== 'all') {
+        const isInvoice = isSalesInvoiceType(row.referenceType);
+        const isReturn = isSalesReturnType(row.referenceType);
+        if (typeFilter === 'sales_invoice' && !isInvoice) return false;
+        if (typeFilter === 'sales_return' && !isReturn) return false;
+        if (typeFilter === 'payment' && !row.isPaymentRow) return false;
+        if (typeFilter === 'other' && (isInvoice || isReturn || row.isPaymentRow)) return false;
+      }
+
+      if (!query) return true;
+
+      const resolvedDate =
+        row.referenceId > 0 && isSalesInvoiceType(row.referenceType) && invoiceDateMap[row.referenceId]
+          ? invoiceDateMap[row.referenceId]
+          : row.date;
+
+      const searchableValues = [
+        getTypeLabel(row.referenceType),
+        row.invoiceNumber,
+        row.paymentNumber,
+        row.referenceId ? String(row.referenceId) : '',
+        resolvedDate || '',
+        resolvedDate ? formatDate(resolvedDate) : '',
+        row.description,
+        row.debit ? String(row.debit) : '',
+        row.credit ? String(row.credit) : '',
+        String(row.balance),
+      ];
+
+      return searchableValues.some((val) => String(val || '').toLowerCase().includes(query));
+    });
+  }, [statementRows, typeFilter, searchTerm, invoiceDateMap]);
+
+  const isFiltered = typeFilter !== 'all' || Boolean(searchTerm.trim());
+
   const totals = useMemo(() => {
     const apiTotals = statementQuery.data?.totals;
-    if (apiTotals) {
+    if (apiTotals && !isFiltered) {
       return {
         debit: toNumber(apiTotals?.debit ?? apiTotals?.total_debit ?? apiTotals?.totalDebit),
         credit: toNumber(apiTotals?.credit ?? apiTotals?.total_credit ?? apiTotals?.totalCredit),
@@ -267,14 +313,28 @@ export default function CustomerStatement() {
       };
     }
 
-    const debit = statementRows.reduce((sum, row) => sum + row.debit, 0);
-    const credit = statementRows.reduce((sum, row) => sum + row.credit, 0);
-    const closing = statementRows.length ? statementRows[statementRows.length - 1].balance : 0;
+    const debit = filteredRows.reduce((sum, row) => sum + row.debit, 0);
+    const credit = filteredRows.reduce((sum, row) => sum + row.credit, 0);
+    const closing = filteredRows.length ? filteredRows[filteredRows.length - 1].balance : 0;
 
     return { debit, credit, closing };
-  }, [statementQuery.data?.totals, statementRows]);
+  }, [statementQuery.data?.totals, filteredRows, isFiltered]);
 
-  const pagination = statementQuery.data?.pagination || { page: 1, perPage, total: statementRows.length, lastPage: 1 };
+  const totalFiltered = filteredRows.length;
+  const lastPage = Math.max(1, Math.ceil(totalFiltered / perPage));
+  const safePage = Math.min(page, lastPage);
+
+  const paginatedRows = useMemo(() => {
+    const startIndex = (safePage - 1) * perPage;
+    return filteredRows.slice(startIndex, startIndex + perPage);
+  }, [filteredRows, safePage, perPage]);
+
+  const pagination = {
+    page: safePage,
+    perPage,
+    total: totalFiltered,
+    lastPage,
+  };
 
   const party = statementQuery.data?.party;
   const customerName = party?.name || location.state?.name || `#${id}`;
@@ -560,7 +620,15 @@ export default function CustomerStatement() {
           ) : null}
           <h1>{store?.print_header || store?.name || 'المتجر'}</h1>
           <h2>كشف حساب تفصيلي</h2>
-          <p>حتى {formatDate(range.to)}</p>
+          <p>
+            {range.from && range.to
+              ? `من ${formatDate(range.from)} حتى ${formatDate(range.to)}`
+              : range.from
+                ? `من ${formatDate(range.from)}`
+                : range.to
+                  ? `حتى ${formatDate(range.to)}`
+                  : 'كافة الحركات'}
+          </p>
           {store?.print_phone ? <p>هاتف: {store.print_phone}</p> : null}
           {store?.print_address ? <p>{store.print_address}</p> : null}
         </div>
@@ -578,8 +646,8 @@ export default function CustomerStatement() {
           </thead>
           <tbody>
             {/* Opening balance row */}
-            {statementRows.length > 0 && (() => {
-              const firstRow = statementRows[0];
+            {filteredRows.length > 0 && (() => {
+              const firstRow = filteredRows[0];
               const openingBalance = firstRow.balance - firstRow.debit + firstRow.credit;
               return openingBalance !== 0 ? (
                 <tr className="group-header">
@@ -594,7 +662,7 @@ export default function CustomerStatement() {
             </tr>
 
             {/* Transaction rows */}
-            {statementRows.map((row) => {
+            {filteredRows.map((row) => {
               const dateVal = (() => {
                 // Payment rows: date already resolved from payment_date/transaction_date.
                 if (row.isPaymentRow) {
@@ -662,44 +730,99 @@ export default function CustomerStatement() {
       </div>
 
       <div className="screen-only rounded-xl border border-border bg-white p-4">
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+          <div className="sm:col-span-2 lg:col-span-2">
+            <label className="mb-1 block text-sm font-medium text-text">بحث في كافة الحركات</label>
+            <div className="relative">
+              <Search className="pointer-events-none absolute right-3 top-3 h-4 w-4 text-slate-400" />
+              <Input
+                type="text"
+                placeholder="ابحث برقم الفاتورة، النوع، التاريخ، المبلغ..."
+                value={searchTerm}
+                onChange={(event) => {
+                  setSearchTerm(event.target.value);
+                  setPage(1);
+                }}
+                className="pr-9"
+              />
+            </div>
+          </div>
+
           <div>
-            <label className="mb-1 block text-sm font-medium text-text">من</label>
+            <label className="mb-1 block text-sm font-medium text-text">نوع الفاتورة / الحركة</label>
+            <select
+              value={typeFilter}
+              onChange={(event) => {
+                setTypeFilter(event.target.value);
+                setPage(1);
+              }}
+              className="h-10 w-full rounded-lg border border-border bg-white px-3 text-sm text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <option value="all">كل الأنواع</option>
+              <option value="sales_invoice">فواتير البيع</option>
+              <option value="sales_return">مرتجع بيع</option>
+              <option value="payment">السداد والتحصيلات</option>
+              <option value="other">رصيد افتتاحي / أخرى</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-sm font-medium text-text">من تاريخ</label>
             <Input type="date" value={inputFrom} onChange={(event) => setInputFrom(event.target.value)} />
           </div>
+
           <div>
-            <label className="mb-1 block text-sm font-medium text-text">حتى</label>
+            <label className="mb-1 block text-sm font-medium text-text">إلى تاريخ</label>
             <Input type="date" value={inputTo} onChange={(event) => setInputTo(event.target.value)} />
           </div>
 
-          <Button
-            type="button"
-            onClick={() => {
-              if (!inputFrom || !inputTo) {
-                toast.error('يرجى تحديد التاريخ من وإلى');
-                return;
-              }
-              setRange({ from: inputFrom, to: inputTo });
-              setPage(1);
-            }}
-            className="flex items-center gap-2"
-          >
-            <CalendarDays className="h-4 w-4" />
-            <span>بحث</span>
-          </Button>
+          <div className="flex flex-wrap items-end gap-2">
+            <Button
+              type="button"
+              onClick={() => {
+                if (inputFrom && inputTo && inputFrom > inputTo) {
+                  toast.error('تاريخ البداية يجب أن يكون قبل أو يساوي تاريخ النهاية');
+                  return;
+                }
+                setRange({ from: inputFrom, to: inputTo });
+                setPage(1);
+              }}
+              className="flex flex-1 items-center justify-center gap-1.5"
+            >
+              <CalendarDays className="h-4 w-4" />
+              <span>تطبيق</span>
+            </Button>
 
-          <Button type="button" variant="outline" onClick={() => window.print()} className="flex items-center gap-2">
-            <Printer className="h-4 w-4" />
-            <span>طباعة</span>
-          </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setInputFrom('');
+                setInputTo('');
+                setRange(EMPTY_DATE_RANGE);
+                setTypeFilter('all');
+                setSearchTerm('');
+                setPage(1);
+              }}
+              title="عرض الكل وإعادة ضبط الفلاتر"
+              className="px-3"
+            >
+              <RotateCcw className="h-4 w-4" />
+            </Button>
+
+            <Button type="button" variant="outline" onClick={() => window.print()} className="flex items-center gap-1.5 px-3">
+              <Printer className="h-4 w-4" />
+              <span className="hidden xl:inline">طباعة</span>
+            </Button>
+          </div>
         </div>
       </div>
 
-      <div className="screen-only">
+      <div ref={tableTopRef} className="screen-only">
         {statementQuery.isLoading ? (
           <LoadingSpinner />
         ) : (
-          <DataTable columns={columns} data={statementRows} loading={statementQuery.isFetching} emptyMessage="لا توجد حركات" />
+          <DataTable columns={columns} data={paginatedRows} loading={statementQuery.isFetching} emptyMessage="لا توجد حركات مطابقة" />
         )}
       </div>
 
@@ -709,7 +832,8 @@ export default function CustomerStatement() {
         perPage={pagination.perPage}
         total={pagination.total}
         lastPage={pagination.lastPage}
-        onPageChange={(nextPage) => setPage(nextPage)}
+        isLoading={statementQuery.isFetching}
+        onPageChange={handlePageChange}
         onPerPageChange={(nextPerPage) => {
           setPerPage(nextPerPage);
           setPage(1);
