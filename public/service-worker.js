@@ -1,4 +1,4 @@
-const CACHE_NAME = 'store-app-v3';
+const CACHE_NAME = 'store-app-v4';
 
 // Files to cache for offline use:
 const urlsToCache = [
@@ -44,31 +44,56 @@ self.addEventListener('activate', (event) => {
 
 // Fetch - network first, fallback to cache:
 self.addEventListener('fetch', (event) => {
-  // Skip API requests - always fetch from network:
-  if (event.request.url.includes('/api/')) {
+  const { request } = event;
+
+  // Never intercept non-GET requests (POST login, PUT, DELETE, OPTIONS, etc.):
+  if (request.method !== 'GET') {
+    return;
+  }
+
+  let requestUrl;
+  try {
+    requestUrl = new URL(request.url);
+  } catch {
+    return;
+  }
+
+  // Always bypass cross-origin requests (e.g. api.freetimedev.me, local API):
+  if (requestUrl.origin !== self.location.origin) {
+    return;
+  }
+
+  // Skip API/auth endpoints even if same-origin:
+  if (
+    requestUrl.pathname.startsWith('/api/') ||
+    requestUrl.pathname.startsWith('/auth/') ||
+    requestUrl.pathname.startsWith('/store/') ||
+    requestUrl.pathname.startsWith('/admin/')
+  ) {
     return;
   }
 
   event.respondWith(
-    fetch(event.request)
+    fetch(request)
       .then((response) => {
-        // Cache successful responses:
-        if (response && response.status === 200) {
+        // Cache only valid same-origin GET responses:
+        if (response && response.status === 200 && response.type === 'basic') {
           const responseClone = response.clone();
           caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseClone);
+            cache.put(request, responseClone);
           });
         }
         return response;
       })
       .catch(() => {
         // Fallback to cache when offline:
-        return caches.match(event.request).then((cachedResponse) => {
+        return caches.match(request).then((cachedResponse) => {
           if (cachedResponse) return cachedResponse;
           // Return offline page for navigation requests:
-          if (event.request.mode === 'navigate') {
+          if (request.mode === 'navigate') {
             return caches.match('/');
           }
+          return Response.error();
         });
       })
   );
