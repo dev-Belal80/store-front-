@@ -17,7 +17,7 @@ import { Input } from '../../../components/ui/input';
 import { useAuthStore } from '../../../store/authStore';
 import { formatCurrency, formatDate, getBalanceColor } from '../../../utils/formatters';
 import { normalizePaginatedResponse } from '../../../utils/pagination';
-import { getReferenceTypeLabel } from '../../../utils/referenceTypeLabels';
+import { getReferenceTypeLabel, isPurchaseReturnType } from '../../../utils/referenceTypeLabels';
 import { resolveLogoUrl } from '../../../utils/logoUrl';
 
 const getTypeLabel = (referenceType) => getReferenceTypeLabel(referenceType, { context: 'supplier' });
@@ -276,6 +276,7 @@ export default function SupplierStatement() {
         referenceId: toNumber(item?.reference_id ?? item?.referenceId, 0),
         paymentNumber: item?.payment_number ?? item?.receipt_number ?? null,
         invoiceNumber: item?.invoice_number ?? null,
+        returnNumber: item?.return_number ?? null,
         isPaymentRow,
         raw: item,
       };
@@ -341,9 +342,12 @@ export default function SupplierStatement() {
       key: 'reference_number',
       label: 'الرقم',
       render: (_, row) => {
+        if (isPurchaseReturnType(row.referenceType)) {
+          return row.returnNumber || row.referenceId || '—';
+        }
         return row.isPaymentRow
           ? (row.paymentNumber || row.referenceId || '—')
-          : (row.invoiceNumber || row.referenceId || '—');
+          : (row.invoiceNumber || row.returnNumber || row.referenceId || '—');
       },
     },
     {
@@ -640,9 +644,11 @@ export default function SupplierStatement() {
                   <td>{getTypeLabel(row.referenceType)}</td>
                   <td>{dateVal}</td>
                   <td className="col-num">
-                    {row.isPaymentRow 
-                      ? (row.paymentNumber || row.referenceId)
-                      : (row.invoiceNumber || row.referenceId || '')}
+                    {isPurchaseReturnType(row.referenceType)
+                      ? (row.returnNumber || row.referenceId || '')
+                      : row.isPaymentRow
+                        ? (row.paymentNumber || row.referenceId)
+                        : (row.invoiceNumber || row.returnNumber || row.referenceId || '')}
                   </td>
                   <td className="col-debit">{formatNumber(row.debit)}</td>
                   <td className="col-credit">{formatNumber(row.credit)}</td>

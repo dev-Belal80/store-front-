@@ -294,6 +294,7 @@ export default function CustomerStatement() {
         referenceId: toNumber(item?.reference_id ?? item?.referenceId, 0),
         paymentNumber: item?.payment_number ?? item?.receipt_number ?? null,
         invoiceNumber: item?.invoice_number ?? null,
+        returnNumber: item?.return_number ?? null,
         isPaymentRow,
         raw: item,
       };
@@ -324,6 +325,7 @@ export default function CustomerStatement() {
         getTypeLabel(row.referenceType),
         row.invoiceNumber,
         row.paymentNumber,
+        row.returnNumber,
         row.referenceId ? String(row.referenceId) : '',
         resolvedDate || '',
         resolvedDate ? formatDate(resolvedDate) : '',
@@ -412,9 +414,12 @@ export default function CustomerStatement() {
       key: 'reference_number',
       label: 'الرقم',
       render: (_, row) => {
+        if (isSalesReturnType(row.referenceType)) {
+          return row.returnNumber || row.referenceId || '—';
+        }
         return row.isPaymentRow
           ? (row.paymentNumber || row.referenceId || '—')
-          : (row.invoiceNumber || row.referenceId || '—');
+          : (row.invoiceNumber || row.returnNumber || row.referenceId || '—');
       },
     },
     {
@@ -722,9 +727,11 @@ export default function CustomerStatement() {
                   <td>{getTypeLabel(row.referenceType)}</td>
                   <td>{dateVal}</td>
                   <td className="col-num">
-                    {row.isPaymentRow 
-                      ? (row.paymentNumber || row.referenceId)
-                      : (row.invoiceNumber || row.referenceId || '')}
+                    {isSalesReturnType(row.referenceType)
+                      ? (row.returnNumber || row.referenceId || '')
+                      : row.isPaymentRow
+                        ? (row.paymentNumber || row.referenceId)
+                        : (row.invoiceNumber || row.returnNumber || row.referenceId || '')}
                   </td>
                   <td className="col-debit">{formatNumber(row.debit)}</td>
                   <td className="col-credit">{formatNumber(row.credit)}</td>
