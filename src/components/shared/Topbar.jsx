@@ -11,7 +11,7 @@ export default function Topbar({ title, onMenuClick }) {
   const roleLabel = roleLabelMap[user?.role] || user?.role || 'مستخدم';
 
   return (
-    <header className="flex h-16 items-center justify-between border-b border-border bg-white px-4 lg:px-6">
+    <header className="flex h-16 items-center justify-between border-b border-border bg-white px-4 lg:px-6 print:hidden">
       <div className="flex items-center gap-3">
         <button
           type="button"

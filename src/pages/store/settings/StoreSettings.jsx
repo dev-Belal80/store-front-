@@ -12,6 +12,7 @@ import PageHeader from '../../../components/shared/PageHeader';
 import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
 import { useAuthStore } from '../../../store/authStore';
+import { resolveLogoUrl } from '../../../utils/logoUrl';
 
 const storeSchema = z.object({
   name: z.string().min(1, 'اسم المتجر مطلوب'),
@@ -68,7 +69,21 @@ const extractSettings = (response) => {
 
 function LogoSection({ name, currentLogoUrl, onLogoUpdate, disabled }) {
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const [localPreviewUrl, setLocalPreviewUrl] = useState('');
+  const [imgError, setImgError] = useState(false);
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [currentLogoUrl, localPreviewUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (localPreviewUrl) {
+        URL.revokeObjectURL(localPreviewUrl);
+      }
+    };
+  }, [localPreviewUrl]);
 
   const uploadMutation = useMutation({
     mutationFn: (file) => uploadLogo(file),
@@ -76,12 +91,22 @@ function LogoSection({ name, currentLogoUrl, onLogoUpdate, disabled }) {
       const payload = response?.data?.data ?? response?.data ?? {};
       const logoUrl = payload?.logo_url ?? payload?.store?.logo_url ?? '';
       toast.success('تم رفع الشعار بنجاح');
+      if (logoUrl) {
+        setLocalPreviewUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return '';
+        });
+      }
       onLogoUpdate(logoUrl);
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
     },
     onError: () => {
+      setLocalPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return '';
+      });
       toast.error('فشل رفع الشعار');
     },
   });
@@ -90,6 +115,10 @@ function LogoSection({ name, currentLogoUrl, onLogoUpdate, disabled }) {
     mutationFn: () => deleteLogo(),
     onSuccess: () => {
       toast.success('تم حذف الشعار');
+      setLocalPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return '';
+      });
       onLogoUpdate('');
       setIsDeleteOpen(false);
     },
@@ -115,8 +144,17 @@ function LogoSection({ name, currentLogoUrl, onLogoUpdate, disabled }) {
       return;
     }
 
+    const previewUrl = URL.createObjectURL(file);
+    setLocalPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return previewUrl;
+    });
+    setImgError(false);
+
     uploadMutation.mutate(file);
   };
+
+  const resolvedLogoUrl = localPreviewUrl || resolveLogoUrl(currentLogoUrl);
 
   const initials = useMemo(() => {
     const firstChar = String(name || '').trim().charAt(0);
@@ -131,8 +169,13 @@ function LogoSection({ name, currentLogoUrl, onLogoUpdate, disabled }) {
 
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div className="flex items-center gap-3">
-          {currentLogoUrl ? (
-            <img src={currentLogoUrl} alt="شعار المتجر" className="h-20 w-20 rounded-xl border border-border object-cover" />
+          {resolvedLogoUrl && !imgError ? (
+            <img
+              src={resolvedLogoUrl}
+              alt="شعار المتجر"
+              onError={() => setImgError(true)}
+              className="h-20 w-20 rounded-xl border border-border bg-white object-contain p-1"
+            />
           ) : (
             <div className="flex h-20 w-20 items-center justify-center rounded-xl bg-primary text-3xl font-bold text-white">
               {initials}

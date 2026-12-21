@@ -5,6 +5,7 @@ import { useLocation, useNavigate, useParams, Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { getPurchaseInvoice, cancelPurchaseInvoice } from '../../../api/purchaseInvoices';
 import { updatePayment, deletePayment } from '../../../api/payments';
+import { getSettings } from '../../../api/settings';
 import { getStatement as getSupplierStatement } from '../../../api/suppliers';
 import BalanceDisplay from '../../../components/shared/BalanceDisplay';
 import DataTable from '../../../components/shared/DataTable';
@@ -13,9 +14,11 @@ import PaginationControls from '../../../components/shared/PaginationControls';
 import { Button } from '../../../components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
 import { Input } from '../../../components/ui/input';
+import { useAuthStore } from '../../../store/authStore';
 import { formatCurrency, formatDate, getBalanceColor } from '../../../utils/formatters';
 import { normalizePaginatedResponse } from '../../../utils/pagination';
 import { getReferenceTypeLabel } from '../../../utils/referenceTypeLabels';
+import { resolveLogoUrl } from '../../../utils/logoUrl';
 
 const getTypeLabel = (referenceType) => getReferenceTypeLabel(referenceType, { context: 'supplier' });
 
@@ -95,6 +98,41 @@ export default function SupplierStatement() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const authStore = useAuthStore((state) => state.store);
+  const updateStore = useAuthStore((state) => state.updateStore);
+  const [logoError, setLogoError] = useState(false);
+
+  const settingsQuery = useQuery({
+    queryKey: ['store-settings'],
+    queryFn: async () => {
+      const res = await getSettings();
+      const payload = res?.data?.data ?? res?.data ?? {};
+      return payload?.settings ?? payload?.store ?? payload;
+    },
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const store = useMemo(() => {
+    const fresh = settingsQuery.data;
+    if (!fresh) return authStore;
+    return { ...(authStore || {}), ...fresh };
+  }, [authStore, settingsQuery.data]);
+
+  const companyName = store?.print_header || store?.name || 'المتجر';
+  const companyLogoUrl = resolveLogoUrl(store?.logo_url);
+  const companyPhone = store?.print_phone || store?.phone || '';
+  const companyAddress = store?.print_address || store?.address || '';
+
+  useEffect(() => {
+    setLogoError(false);
+  }, [companyLogoUrl]);
+
+  useEffect(() => {
+    if (settingsQuery.data) {
+      updateStore({ ...(authStore || {}), ...settingsQuery.data });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settingsQuery.data]);
 
   const defaultRange = useMemo(() => getDefaultDateRange(), []);
   const [inputFrom, setInputFrom] = useState(defaultRange.from);
@@ -539,8 +577,20 @@ export default function SupplierStatement() {
       {/* ===== PRINT-ONLY REPORT (QuickBooks style) ===== */}
       <div className="print-report" style={{ display: 'none' }}>
         <div className="print-report-header">
-          <h1>كشف حساب تفصيلي</h1>
+          {companyLogoUrl && !logoError ? (
+            <img
+              src={companyLogoUrl}
+              alt="شعار الشركة"
+              onError={() => setLogoError(true)}
+              style={{ height: 56, maxWidth: 160, margin: '0 auto 6px', display: 'block', objectFit: 'contain' }}
+            />
+          ) : null}
+          <h1>{companyName}</h1>
+          <h2>كشف حساب مورد: {supplierName}</h2>
+          {supplierPhone && supplierPhone !== '—' ? <p>هاتف المورد: {supplierPhone}</p> : null}
           <p>حتى {formatDate(range.to)}</p>
+          {companyPhone ? <p>هاتف: {companyPhone}</p> : null}
+          {companyAddress ? <p>{companyAddress}</p> : null}
         </div>
 
         <table>
@@ -627,7 +677,20 @@ export default function SupplierStatement() {
             <ArrowRight className="h-4 w-4" />
             <span>رجوع</span>
           </Button>
-          <h2 className="text-xl font-bold text-text">كشف حساب: {supplierName}</h2>
+          <div className="flex items-center gap-3">
+            {companyLogoUrl && !logoError ? (
+              <img
+                src={companyLogoUrl}
+                alt="شعار الشركة"
+                onError={() => setLogoError(true)}
+                className="h-11 w-11 rounded-lg border border-border bg-white object-contain p-0.5"
+              />
+            ) : null}
+            <div className="text-left">
+              <p className="text-xs font-semibold text-text-muted">{companyName}</p>
+              <h2 className="text-xl font-bold text-text">كشف حساب: {supplierName}</h2>
+            </div>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-4 text-sm text-text-muted">

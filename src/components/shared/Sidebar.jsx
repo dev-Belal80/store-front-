@@ -1,21 +1,29 @@
+import { useEffect, useState } from 'react';
 import { LogOut, X } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { cn } from '../../lib/utils';
 import { useAuthStore } from '../../store/authStore';
+import { resolveLogoUrl } from '../../utils/logoUrl';
 
 export default function Sidebar({ items, footerItems = [], isOpen = true, onClose }) {
   const logout = useAuthStore((state) => state.logout);
   const store = useAuthStore((state) => state.store);
+  const [logoError, setLogoError] = useState(false);
 
   const storeName = store?.name || 'المتجر';
   const storeInitial = String(store?.name || '').trim().charAt(0) || '🏪';
+  const logoSrc = resolveLogoUrl(store?.logo_url);
+
+  useEffect(() => {
+    setLogoError(false);
+  }, [logoSrc]);
 
   return (
     <>
       <div
         onClick={onClose}
         className={cn(
-          'fixed inset-0 z-30 bg-black/40 transition-opacity lg:hidden',
+          'fixed inset-0 z-30 bg-black/40 transition-opacity lg:hidden print:hidden',
           isOpen ? 'opacity-100' : 'pointer-events-none opacity-0'
         )}
         aria-hidden="true"
@@ -23,14 +31,19 @@ export default function Sidebar({ items, footerItems = [], isOpen = true, onClos
 
       <aside
         className={cn(
-          'fixed right-0 top-0 z-40 flex h-screen w-[240px] flex-col bg-secondary text-white transition-transform lg:static lg:z-10 lg:translate-x-0',
+          'fixed right-0 top-0 z-40 flex h-screen w-[240px] flex-col bg-secondary text-white transition-transform lg:static lg:z-10 lg:translate-x-0 print:hidden',
           isOpen ? 'translate-x-0' : 'translate-x-full'
         )}
       >
         <div className="flex h-16 items-center justify-between border-b border-white/10 px-4">
           <div className="flex items-center gap-2 text-lg font-bold">
-            {store?.logo_url ? (
-              <img src={store.logo_url} alt="شعار المتجر" className="h-10 w-10 rounded-lg object-cover" />
+            {logoSrc && !logoError ? (
+              <img
+                src={logoSrc}
+                alt="شعار المتجر"
+                onError={() => setLogoError(true)}
+                className="h-10 w-10 rounded-lg bg-white object-contain p-0.5"
+              />
             ) : (
               <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-lg font-bold text-white">
                 {storeInitial}

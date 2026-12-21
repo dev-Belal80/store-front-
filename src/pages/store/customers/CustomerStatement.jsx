@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { getStatement as getCustomerStatement } from '../../../api/customers';
 import { getSalesInvoice, cancelSalesInvoice } from '../../../api/salesInvoices';
 import { updatePayment, deletePayment } from '../../../api/payments';
+import { getSettings } from '../../../api/settings';
 import BalanceDisplay from '../../../components/shared/BalanceDisplay';
 import DataTable from '../../../components/shared/DataTable';
 import LoadingSpinner from '../../../components/shared/LoadingSpinner';
@@ -17,6 +18,7 @@ import { useAuthStore } from '../../../store/authStore';
 import { formatCurrency, formatDate, getBalanceColor } from '../../../utils/formatters';
 import { normalizePaginatedResponse } from '../../../utils/pagination';
 import { getReferenceTypeLabel, isSalesReturnType } from '../../../utils/referenceTypeLabels';
+import { resolveLogoUrl } from '../../../utils/logoUrl';
 
 const getTypeLabel = (referenceType) => getReferenceTypeLabel(referenceType, { context: 'customer' });
 
@@ -85,7 +87,41 @@ export default function CustomerStatement() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const store = useAuthStore((state) => state.store);
+  const authStore = useAuthStore((state) => state.store);
+  const updateStore = useAuthStore((state) => state.updateStore);
+  const [logoError, setLogoError] = useState(false);
+
+  const settingsQuery = useQuery({
+    queryKey: ['store-settings'],
+    queryFn: async () => {
+      const res = await getSettings();
+      const payload = res?.data?.data ?? res?.data ?? {};
+      return payload?.settings ?? payload?.store ?? payload;
+    },
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const store = useMemo(() => {
+    const fresh = settingsQuery.data;
+    if (!fresh) return authStore;
+    return { ...(authStore || {}), ...fresh };
+  }, [authStore, settingsQuery.data]);
+
+  const companyName = store?.print_header || store?.name || 'المتجر';
+  const companyLogoUrl = resolveLogoUrl(store?.logo_url);
+  const companyPhone = store?.print_phone || store?.phone || '';
+  const companyAddress = store?.print_address || store?.address || '';
+
+  useEffect(() => {
+    setLogoError(false);
+  }, [companyLogoUrl]);
+
+  useEffect(() => {
+    if (settingsQuery.data) {
+      updateStore({ ...(authStore || {}), ...settingsQuery.data });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settingsQuery.data]);
 
   const [inputFrom, setInputFrom] = useState(EMPTY_DATE_RANGE.from);
   const [inputTo, setInputTo] = useState(EMPTY_DATE_RANGE.to);
@@ -615,11 +651,17 @@ export default function CustomerStatement() {
       {/* ===== PRINT-ONLY REPORT (QuickBooks style) ===== */}
       <div className="print-report" style={{ display: 'none' }}>
         <div className="print-report-header">
-          {store?.logo_url ? (
-            <img src={store.logo_url} alt="شعار" style={{ height: 48, margin: '0 auto 6px', display: 'block', objectFit: 'contain' }} />
+          {companyLogoUrl && !logoError ? (
+            <img
+              src={companyLogoUrl}
+              alt="شعار الشركة"
+              onError={() => setLogoError(true)}
+              style={{ height: 56, maxWidth: 160, margin: '0 auto 6px', display: 'block', objectFit: 'contain' }}
+            />
           ) : null}
-          <h1>{store?.print_header || store?.name || 'المتجر'}</h1>
-          <h2>كشف حساب تفصيلي</h2>
+          <h1>{companyName}</h1>
+          <h2>كشف حساب عميل: {customerName}</h2>
+          {customerPhone && customerPhone !== '—' ? <p>هاتف العميل: {customerPhone}</p> : null}
           <p>
             {range.from && range.to
               ? `من ${formatDate(range.from)} حتى ${formatDate(range.to)}`
@@ -629,8 +671,8 @@ export default function CustomerStatement() {
                   ? `حتى ${formatDate(range.to)}`
                   : 'كافة الحركات'}
           </p>
-          {store?.print_phone ? <p>هاتف: {store.print_phone}</p> : null}
-          {store?.print_address ? <p>{store.print_address}</p> : null}
+          {companyPhone ? <p>هاتف: {companyPhone}</p> : null}
+          {companyAddress ? <p>{companyAddress}</p> : null}
         </div>
 
         <table>
@@ -717,7 +759,20 @@ export default function CustomerStatement() {
             <ArrowRight className="h-4 w-4" />
             <span>رجوع</span>
           </Button>
-          <h2 className="text-xl font-bold text-text">كشف حساب: {customerName}</h2>
+          <div className="flex items-center gap-3">
+            {companyLogoUrl && !logoError ? (
+              <img
+                src={companyLogoUrl}
+                alt="شعار الشركة"
+                onError={() => setLogoError(true)}
+                className="h-11 w-11 rounded-lg border border-border bg-white object-contain p-0.5"
+              />
+            ) : null}
+            <div className="text-left">
+              <p className="text-xs font-semibold text-text-muted">{companyName}</p>
+              <h2 className="text-xl font-bold text-text">كشف حساب: {customerName}</h2>
+            </div>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-4 text-sm text-text-muted">
