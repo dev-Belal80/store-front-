@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ImagePlus, KeyRound, Loader2, Save, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { changePassword, deleteLogo, getSettings, updateSettings, uploadLogo } from '../../../api/settings';
@@ -67,6 +67,24 @@ const extractSettings = (response) => {
   return payload?.settings ?? payload?.store ?? payload;
 };
 
+const hasSettingsObject = (obj) =>
+  Boolean(obj && typeof obj === 'object' && ('id' in obj || 'name' in obj || 'logo_url' in obj || 'print_header' in obj));
+
+const getApiErrorMessage = (error, fallback) => {
+  const data = error?.response?.data;
+  const errors = data?.errors;
+  if (errors && typeof errors === 'object') {
+    const first = Object.values(errors)
+      .flat()
+      .find((item) => typeof item === 'string' && item.trim());
+    if (first) return first;
+  }
+  if (typeof data?.message === 'string' && data.message.trim()) {
+    return data.message;
+  }
+  return fallback;
+};
+
 function LogoSection({ name, currentLogoUrl, onLogoUpdate, disabled }) {
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [localPreviewUrl, setLocalPreviewUrl] = useState('');
@@ -102,12 +120,12 @@ function LogoSection({ name, currentLogoUrl, onLogoUpdate, disabled }) {
         fileInputRef.current.value = '';
       }
     },
-    onError: () => {
+    onError: (error) => {
       setLocalPreviewUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
         return '';
       });
-      toast.error('فشل رفع الشعار');
+      toast.error(getApiErrorMessage(error, 'فشل رفع الشعار'));
     },
   });
 
@@ -122,8 +140,8 @@ function LogoSection({ name, currentLogoUrl, onLogoUpdate, disabled }) {
       onLogoUpdate('');
       setIsDeleteOpen(false);
     },
-    onError: () => {
-      toast.error('فشل حذف الشعار');
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error, 'فشل حذف الشعار'));
     },
   });
 
@@ -236,6 +254,7 @@ function LogoSection({ name, currentLogoUrl, onLogoUpdate, disabled }) {
 }
 
 export default function StoreSettings() {
+  const queryClient = useQueryClient();
   const updateStore = useAuthStore((state) => state.updateStore);
   const currentStore = useAuthStore((state) => state.store);
 
@@ -341,27 +360,56 @@ export default function StoreSettings() {
 
   const storeMutation = useMutation({
     mutationFn: (payload) => updateSettings(payload),
-    onSuccess: (response) => {
-      const next = getInitial(extractSettings(response));
-      setSettingsState((prev) => ({ ...prev, ...next }));
-      persistStoreSnapshot(next);
+    onSuccess: (response, variables) => {
+      const extracted = extractSettings(response);
+      const next = hasSettingsObject(extracted) ? getInitial(extracted) : null;
+      setSettingsState((prev) => {
+        const merged = {
+          ...prev,
+          ...(next || {}),
+          name: next?.name || variables?.name || prev.name,
+          phone: next ? next.phone : variables?.phone ?? prev.phone,
+          address: next ? next.address : variables?.address ?? prev.address,
+          slug: next ? next.slug : variables?.slug ?? prev.slug,
+          logo_url: next?.logo_url || prev.logo_url,
+          print_header: next ? next.print_header : prev.print_header,
+          print_phone: next ? next.print_phone : prev.print_phone,
+          print_address: next ? next.print_address : prev.print_address,
+        };
+        persistStoreSnapshot(merged);
+        return merged;
+      });
+      queryClient.invalidateQueries({ queryKey: ['store-settings'] });
       toast.success('تم حفظ بيانات المتجر');
     },
-    onError: () => {
-      toast.error('تعذر حفظ بيانات المتجر');
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error, 'تعذر حفظ بيانات المتجر'));
     },
   });
 
   const printMutation = useMutation({
     mutationFn: (payload) => updateSettings(payload),
-    onSuccess: (response) => {
-      const next = getInitial(extractSettings(response));
-      setSettingsState((prev) => ({ ...prev, ...next }));
-      persistStoreSnapshot(next);
+    onSuccess: (response, variables) => {
+      const extracted = extractSettings(response);
+      const next = hasSettingsObject(extracted) ? getInitial(extracted) : null;
+      setSettingsState((prev) => {
+        const merged = {
+          ...prev,
+          ...(next || {}),
+          name: next?.name || prev.name,
+          logo_url: next?.logo_url || prev.logo_url,
+          print_header: next ? next.print_header : variables?.print_header ?? prev.print_header,
+          print_phone: next ? next.print_phone : variables?.print_phone ?? prev.print_phone,
+          print_address: next ? next.print_address : variables?.print_address ?? prev.print_address,
+        };
+        persistStoreSnapshot(merged);
+        return merged;
+      });
+      queryClient.invalidateQueries({ queryKey: ['store-settings'] });
       toast.success('تم حفظ بيانات الطباعة');
     },
-    onError: () => {
-      toast.error('تعذر حفظ بيانات الطباعة');
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error, 'تعذر حفظ بيانات الطباعة'));
     },
   });
 
@@ -375,8 +423,8 @@ export default function StoreSettings() {
         new_password_confirmation: '',
       });
     },
-    onError: () => {
-      toast.error('تعذر تغيير كلمة المرور');
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error, 'تعذر تغيير كلمة المرور'));
     },
   });
 
@@ -427,6 +475,7 @@ export default function StoreSettings() {
       persistStoreSnapshot(next);
       return next;
     });
+    queryClient.invalidateQueries({ queryKey: ['store-settings'] });
   };
 
   if (settingsQuery.isLoading) {
